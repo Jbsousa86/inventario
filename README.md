@@ -36,3 +36,5 @@ O site precisa estar publicado em um endereço HTTPS para que a instalação est
 - **iPhone/iPad:** abra o site no Safari, toque em **Compartilhar** → **Adicionar à Tela de Início**. O botão de instalação do app mostra essas instruções.
 
 O app requer conexão com a internet para acessar os dados e as fotografias; a instalação não habilita uso offline.
+
+As telas usam rotas com `#` na URL para permitir recarregar ou abrir links internos mesmo em hospedagens estáticas sem configuração de fallback.
