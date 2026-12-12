@@ -1,16 +1,38 @@
-# React + Vite
+# Inventário Institucional
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplicação web responsiva para registrar ambientes, materiais, fotografias e relatórios de inventário. Os dados são armazenados no Supabase.
 
-Currently, two official plugins are available:
+## Executar localmente
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Requisitos: Node.js e npm.
 
-## React Compiler
+1. Instale as dependências:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+   ```sh
+   npm install
+   ```
 
-## Expanding the ESLint configuration
+2. Na raiz do projeto, crie o arquivo `.env` com as credenciais do projeto Supabase:
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+   ```env
+   VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+   VITE_SUPABASE_ANON_KEY=SUA_CHAVE_PUBLICA
+   ```
+
+3. Configure no Supabase as tabelas, políticas e o bucket de fotos conforme `supabase-schema.sql`, e cadastre o usuário administrador.
+4. Inicie o servidor:
+
+   ```sh
+   npm run dev
+   ```
+
+Para validar a versão de produção, use `npm run lint` e `npm run build`.
+
+## Instalar no celular
+
+O site precisa estar publicado em um endereço HTTPS para que a instalação esteja disponível.
+
+- **Android:** abra o site em um navegador compatível, como o Chrome, e toque em **Instalar aplicativo** quando o botão aparecer.
+- **iPhone/iPad:** abra o site no Safari, toque em **Compartilhar** → **Adicionar à Tela de Início**. O botão de instalação do app mostra essas instruções.
+
+O app requer conexão com a internet para acessar os dados e as fotografias; a instalação não habilita uso offline.

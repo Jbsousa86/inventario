@@ -189,6 +189,7 @@ function App() {
           <NavLink to="/relatorios" onClick={() => setMobileMenu(false)}><ClipboardList size={19} />Relatórios</NavLink>
           <NavLink to="/configuracoes" onClick={() => setMobileMenu(false)}><Settings size={19} />Configurações</NavLink>
         </nav>
+        <InstallAppButton />
         <div className="sidebar-user">
           <div className="avatar">{(profile.name || session.user.email || 'AD').slice(0, 2).toUpperCase()}</div>
           <div className="sidebar-user-details"><strong>{profile.name || session.user.email}</strong><span>Administrador</span></div>
@@ -270,9 +271,71 @@ function LoginScreen() {
           {error && <div className="feedback error" role="alert">{error}</div>}
           <button className="primary-button full" disabled={loading}>{loading ? 'Entrando...' : 'Entrar'}</button>
         </form>
+        <InstallAppButton />
       </section>
     </div>
   )
+}
+
+function InstallAppButton() {
+  const [installPrompt, setInstallPrompt] = useState(null)
+  const [installed, setInstalled] = useState(() => (
+    typeof window !== 'undefined'
+    && (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true)
+  ))
+  const [showIosHelp, setShowIosHelp] = useState(false)
+  const [error, setError] = useState('')
+  const isIos = typeof navigator !== 'undefined'
+    && (/iphone|ipad|ipod/i.test(navigator.userAgent)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+  useEffect(() => {
+    const handleInstallPrompt = (event) => {
+      event.preventDefault()
+      setInstallPrompt(event)
+    }
+    const handleInstalled = () => {
+      setInstalled(true)
+      setInstallPrompt(null)
+    }
+
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt)
+    window.addEventListener('appinstalled', handleInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+      window.removeEventListener('appinstalled', handleInstalled)
+    }
+  }, [])
+
+  const install = async () => {
+    if (!installPrompt) return
+    setError('')
+    try {
+      await installPrompt.prompt()
+      const choice = await installPrompt.userChoice
+      if (choice.outcome === 'accepted') setInstalled(true)
+      setInstallPrompt(null)
+    } catch (installError) {
+      setError(`Não foi possível iniciar a instalação: ${installError.message}`)
+    }
+  }
+
+  if (installed) return null
+  if (!installPrompt && !isIos) return null
+
+  return <>
+    <button className="install-app-button secondary-button" onClick={isIos ? () => setShowIosHelp(true) : install}>
+      <Download size={17} />{isIos ? 'Como instalar no iPhone' : 'Instalar aplicativo'}
+    </button>
+    {error && <p className="install-error" role="alert">{error}</p>}
+    {showIosHelp && <Modal title="Adicionar à Tela de Início" onClose={() => setShowIosHelp(false)}>
+      <div className="ios-install-help">
+        <p>No iPhone ou iPad, abra este app no <strong>Safari</strong> e siga estes passos:</p>
+        <ol><li>Toque no botão <strong>Compartilhar</strong>.</li><li>Escolha <strong>Adicionar à Tela de Início</strong>.</li><li>Toque em <strong>Adicionar</strong> para instalar.</li></ol>
+        <button className="primary-button full" onClick={() => setShowIosHelp(false)}>Entendi</button>
+      </div>
+    </Modal>}
+  </>
 }
 
 function AccessDenied({ message, onSignOut }) {
