@@ -146,7 +146,7 @@ begin
   end if;
 
   insert into public.deletion_credentials (singleton, password_hash)
-  values (true, extensions.crypt(extensions.encode(extensions.digest(p_password, 'sha256'), 'hex'), extensions.gen_salt('bf')))
+  values (true, extensions.crypt(pg_catalog.encode(extensions.digest(p_password, 'sha256'), 'hex'), extensions.gen_salt('bf')))
   on conflict (singleton) do update
   set password_hash = excluded.password_hash, updated_at = now();
 end;
@@ -179,7 +179,7 @@ begin
   if v_password_hash is null then
     raise exception 'Configure a senha padrão em Configurações antes de excluir.';
   end if;
-  if extensions.crypt(extensions.encode(extensions.digest(coalesce(p_password, ''), 'sha256'), 'hex'), v_password_hash) <> v_password_hash then
+  if extensions.crypt(pg_catalog.encode(extensions.digest(coalesce(p_password, ''), 'sha256'), 'hex'), v_password_hash) <> v_password_hash then
     raise exception 'Senha padrão incorreta.';
   end if;
 
@@ -219,7 +219,7 @@ begin
   if v_password_hash is null then
     raise exception 'Configure a senha padrão em Configurações antes de excluir.';
   end if;
-  if extensions.crypt(extensions.encode(extensions.digest(coalesce(p_password, ''), 'sha256'), 'hex'), v_password_hash) <> v_password_hash then
+  if extensions.crypt(pg_catalog.encode(extensions.digest(coalesce(p_password, ''), 'sha256'), 'hex'), v_password_hash) <> v_password_hash then
     raise exception 'Senha padrão incorreta.';
   end if;
 
