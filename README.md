@@ -20,7 +20,9 @@ Requisitos: Node.js e npm.
    ```
 
 3. Configure no Supabase as tabelas, políticas e o bucket de fotos conforme `supabase-schema.sql`, e cadastre o usuário administrador.
-4. Inicie o servidor:
+4. Execute `supabase-deletion-audit.sql` no SQL Editor do Supabase. Ele habilita os perfis `admin` e `operator`, a auditoria e a proteção de arquivamento. Em **Authentication → Users**, crie o login geral e cadastre seu UUID em `profiles` com `role = 'operator'`. Esse perfil pode usar e editar o inventário, mas não arquivar registros nem acessar configurações administrativas ou auditoria.
+5. Entre com o perfil `admin` e, em **Configurações**, defina a senha padrão de exclusão.
+6. Inicie o servidor:
 
    ```sh
    npm run dev

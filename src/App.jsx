@@ -9,6 +9,7 @@ import {
   ClipboardList,
   Download,
   Edit3,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -32,6 +33,8 @@ import {
   saveItem,
   setEnvironmentConfirmed,
   updateEnvironment,
+  loadDeletionAudit,
+  saveDeletionPassword,
 } from './services/inventory'
 import { exportPhotographicReport } from './services/photographic-report'
 import { isSupabaseConfigured, supabase } from './services/supabase'
@@ -102,8 +105,8 @@ function App() {
         if (!active) return
         if (profileQueryError) {
           setProfileError({ userId: session.user.id, message: `Não foi possível validar o perfil: ${profileQueryError.message}` })
-        } else if (!row || row.role !== 'admin') {
-          setProfileError({ userId: session.user.id, message: 'Este usuário não está cadastrado como administrador no perfil do inventário.' })
+        } else if (!row || !['admin', 'operator'].includes(row.role)) {
+          setProfileError({ userId: session.user.id, message: 'Este usuário não está cadastrado com um perfil válido no inventário.' })
         } else {
           setProfile(row)
           setProfileError(null)
@@ -171,7 +174,7 @@ function App() {
   if (authStatus === 'checking') return <LoadingScreen message="Verificando acesso..." />
   if (!session) return <LoginScreen />
   if (profileError?.userId === session.user.id) return <AccessDenied message={profileError.message} onSignOut={signOut} />
-  if (profileCheckedUserId !== session.user.id || profile?.id !== session.user.id) return <LoadingScreen message="Validando administrador..." />
+  if (profileCheckedUserId !== session.user.id || profile?.id !== session.user.id) return <LoadingScreen message="Validando acesso..." />
   if (dataOwnerId !== session.user.id) return <LoadingScreen message="Carregando inventário..." />
 
   return (
@@ -187,12 +190,13 @@ function App() {
           <NavLink to="/ambientes" onClick={() => setMobileMenu(false)}><Building2 size={19} />Ambientes</NavLink>
           <NavLink to="/materiais" onClick={() => setMobileMenu(false)}><PackageCheck size={19} />Materiais</NavLink>
           <NavLink to="/relatorios" onClick={() => setMobileMenu(false)}><ClipboardList size={19} />Relatórios</NavLink>
-          <NavLink to="/configuracoes" onClick={() => setMobileMenu(false)}><Settings size={19} />Configurações</NavLink>
+          {profile.role === 'admin' && <NavLink to="/auditoria" onClick={() => setMobileMenu(false)}><History size={19} />Auditoria</NavLink>}
+          {profile.role === 'admin' && <NavLink to="/configuracoes" onClick={() => setMobileMenu(false)}><Settings size={19} />Configurações</NavLink>}
         </nav>
         <InstallAppButton />
         <div className="sidebar-user">
           <div className="avatar">{(profile.name || session.user.email || 'AD').slice(0, 2).toUpperCase()}</div>
-          <div className="sidebar-user-details"><strong>{profile.name || session.user.email}</strong><span>Administrador</span></div>
+          <div className="sidebar-user-details"><strong>{profile.name || session.user.email}</strong><span>{profile.role === 'admin' ? 'Administrador' : 'Operador'}</span></div>
           <button className="icon-button" onClick={signOut} aria-label="Sair da conta" title="Sair"><LogOut size={18} /></button>
         </div>
       </aside>
@@ -214,10 +218,11 @@ function App() {
           ) : (
             <Routes>
               <Route path="/" element={<Dashboard data={data} />} />
-              <Route path="/ambientes" element={<Ambientes data={data} busy={busy} onMutation={performMutation} />} />
-              <Route path="/materiais" element={<Materiais data={data} userId={session.user.id} busy={busy} onMutation={performMutation} />} />
+              <Route path="/ambientes" element={<Ambientes data={data} profile={profile} busy={busy} onMutation={performMutation} />} />
+              <Route path="/materiais" element={<Materiais data={data} userId={session.user.id} profile={profile} busy={busy} onMutation={performMutation} />} />
               <Route path="/relatorios" element={<Relatorios data={data} />} />
-              <Route path="/configuracoes" element={<Configuracoes key={data.institution.id ?? 'new'} data={data} busy={busy} onMutation={performMutation} />} />
+              <Route path="/auditoria" element={profile.role === 'admin' ? <Auditoria /> : <Navigate to="/" replace />} />
+              <Route path="/configuracoes" element={profile.role === 'admin' ? <Configuracoes key={data.institution.id ?? 'new'} data={data} busy={busy} onMutation={performMutation} /> : <Navigate to="/" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           )}
@@ -262,9 +267,9 @@ function LoginScreen() {
     <div className="auth-page">
       <section className="auth-card">
         <div className="brand-mark"><PackageCheck size={22} /></div>
-        <span className="eyebrow">Acesso administrativo</span>
+          <span className="eyebrow">Acesso ao inventário</span>
         <h1>Inventário Institucional</h1>
-        <p>Entre com a conta de administrador cadastrada no Supabase.</p>
+          <p>Entre com sua conta cadastrada no inventário.</p>
         <form className="form-grid" onSubmit={signIn}>
           <label>E-mail<input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
           <label>Senha<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
@@ -345,7 +350,7 @@ function AccessDenied({ message, onSignOut }) {
         <div className="brand-mark"><PackageCheck size={22} /></div>
         <h1>Acesso não autorizado</h1>
         <p>{message}</p>
-        <p>Confirme que o perfil desse usuário foi cadastrado na tabela <code>profiles</code>.</p>
+        <p>Confirme que o perfil desse usuário foi cadastrado na tabela <code>profiles</code> com a função <code>admin</code> ou <code>operator</code>.</p>
         <button className="secondary-button full" onClick={onSignOut}>Sair</button>
       </section>
     </div>
@@ -417,9 +422,10 @@ function StatCard({ icon, label, value, detail, color }) {
   return <article className="stat-card"><span className={`stat-icon ${color}`}>{icon}</span><div><span>{label}</span><strong>{value}</strong><small>{detail}</small></div></article>
 }
 
-function Ambientes({ data, busy, onMutation }) {
+function Ambientes({ data, profile, busy, onMutation }) {
   const [modal, setModal] = useState(false)
   const [draft, setDraft] = useState({ name: '', type: 'Sala', responsible: '' })
+  const [deletionTarget, setDeletionTarget] = useState(null)
 
   const save = async (event) => {
     event.preventDefault()
@@ -447,9 +453,15 @@ function Ambientes({ data, busy, onMutation }) {
   const archive = (environment) => {
     const itemCount = data.items.filter((item) => item.environmentId === environment.id).length
     if (itemCount) return
-    if (window.confirm(`Arquivar o ambiente "${environment.name}"?`)) {
-      onMutation(() => archiveEnvironment(environment.id), 'Ambiente arquivado.')
-    }
+    setDeletionTarget({ id: environment.id, name: environment.name, type: 'ambiente' })
+  }
+
+  const confirmArchive = async ({ actorName, password }) => {
+    const archived = await onMutation(
+      () => archiveEnvironment(deletionTarget.id, actorName, password),
+      'Ambiente arquivado e registrado na auditoria.',
+    )
+    if (archived) setDeletionTarget(null)
   }
 
   return (
@@ -463,7 +475,7 @@ function Ambientes({ data, busy, onMutation }) {
               <span className="environment-icon large"><Building2 size={21} /></span>
               <div className="environment-card-actions">
                 <button className="icon-button" disabled={busy} onClick={() => edit(environment)} aria-label={`Editar ${environment.name}`} title="Editar ambiente"><Edit3 size={16} /></button>
-                <button className="icon-button danger" disabled={busy || itemCount > 0} onClick={() => archive(environment)} aria-label={`Arquivar ${environment.name}`} title={itemCount ? 'Mova os materiais antes de arquivar' : 'Arquivar ambiente'}><Archive size={16} /></button>
+                <button className="icon-button danger" disabled={busy || profile.role !== 'admin' || itemCount > 0} onClick={() => archive(environment)} aria-label={`Arquivar ${environment.name}`} title={itemCount ? 'Mova os materiais antes de arquivar' : profile.role !== 'admin' ? 'Apenas administrador pode arquivar' : 'Arquivar ambiente'}><Archive size={16} /></button>
               </div>
               <span className={environment.confirmed ? 'status confirmed' : 'status pending'}>{environment.confirmed ? 'Concluído' : 'Pendente'}</span>
             </div>
@@ -482,11 +494,12 @@ function Ambientes({ data, busy, onMutation }) {
           <div className="form-actions"><button type="button" className="secondary-button" onClick={() => { setModal(false); setDraft({ name: '', type: 'Sala', responsible: '' }) }}>Cancelar</button><button className="primary-button" disabled={busy} type="submit">{busy ? 'Salvando...' : 'Salvar ambiente'}</button></div>
         </form>
       </Modal>}
+      {deletionTarget && <DeletionConfirmation target={deletionTarget} profile={profile} busy={busy} onClose={() => setDeletionTarget(null)} onConfirm={confirmArchive} />}
     </>
   )
 }
 
-function Materiais({ data, userId, busy, onMutation }) {
+function Materiais({ data, userId, profile, busy, onMutation }) {
   const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [environmentFilter, setEnvironmentFilter] = useState(() => searchParams.get('ambiente') || '')
@@ -497,6 +510,7 @@ function Materiais({ data, userId, busy, onMutation }) {
   const [draft, setDraft] = useState(null)
   const [photoItem, setPhotoItem] = useState(null)
   const [photoIndex, setPhotoIndex] = useState(0)
+  const [deletionTarget, setDeletionTarget] = useState(null)
 
   const filtered = useMemo(() => data.items.filter((item) => {
     const matchesSearch = item.name.toLowerCase().includes(search.toLowerCase())
@@ -554,9 +568,15 @@ function Materiais({ data, userId, busy, onMutation }) {
   }
 
   const archive = (item) => {
-    if (window.confirm(`Arquivar "${item.name}"? O registro será mantido no banco.`)) {
-      onMutation(() => archiveItem(item.id), 'Material arquivado.')
-    }
+    setDeletionTarget({ id: item.id, name: item.name, type: 'material' })
+  }
+
+  const confirmArchive = async ({ actorName, password }) => {
+    const archived = await onMutation(
+      () => archiveItem(deletionTarget.id, actorName, password),
+      'Material arquivado e registrado na auditoria.',
+    )
+    if (archived) setDeletionTarget(null)
   }
 
   return (
@@ -591,7 +611,7 @@ function Materiais({ data, userId, busy, onMutation }) {
                   </div></td>
                   <td>{environment?.name || 'Não informado'}</td><td><span className="category-chip">{item.category}</span></td><td><strong>{item.quantity}</strong></td>
                   <td><span className={`condition-badge ${normalizeStatus(item.condition)}`}>{item.condition}</span></td>
-                  <td><button className="icon-button" aria-label={`Editar ${item.name}`} disabled={busy} onClick={() => openEdit(item)}><Edit3 size={17} /></button><button className="icon-button danger" aria-label={`Arquivar ${item.name}`} disabled={busy} onClick={() => archive(item)}><Trash2 size={17} /></button></td>
+                  <td><button className="icon-button" aria-label={`Editar ${item.name}`} disabled={busy} onClick={() => openEdit(item)}><Edit3 size={17} /></button><button className="icon-button danger" aria-label={`Arquivar ${item.name}`} title={profile.role !== 'admin' ? 'Apenas administrador pode arquivar' : 'Arquivar material'} disabled={busy || profile.role !== 'admin'} onClick={() => archive(item)}><Trash2 size={17} /></button></td>
                 </tr>
               })}
             </tbody>
@@ -621,6 +641,7 @@ function Materiais({ data, userId, busy, onMutation }) {
           <div className="form-actions span-two"><button type="button" className="secondary-button" onClick={() => { setModal(false); setDraft(null) }}>Cancelar</button><button className="primary-button" disabled={busy} type="submit">{busy ? 'Salvando...' : 'Salvar material'}</button></div>
         </form>
       </Modal>}
+      {deletionTarget && <DeletionConfirmation target={deletionTarget} profile={profile} busy={busy} onClose={() => setDeletionTarget(null)} onConfirm={confirmArchive} />}
       {photoItem && <Modal title={`Fotografias — ${photoItem.name}`} onClose={() => setPhotoItem(null)} gallery>
         <div className="photo-gallery">
           <div className="photo-gallery-stage">
@@ -797,6 +818,16 @@ function Relatorios({ data }) {
 function Configuracoes({ data, busy, onMutation }) {
   const [draft, setDraft] = useState(data.institution)
   const [categoryDraft, setCategoryDraft] = useState('')
+  const [deletionPassword, setDeletionPassword] = useState('')
+  const [passwordConfigured, setPasswordConfigured] = useState(false)
+  const [passwordStatusError, setPasswordStatusError] = useState('')
+
+  useEffect(() => {
+    supabase.rpc('has_deletion_password').then(({ data: configured, error: statusError }) => {
+      if (statusError) setPasswordStatusError(statusError.message)
+      else setPasswordConfigured(configured)
+    })
+  }, [])
 
   const save = (event) => {
     event.preventDefault()
@@ -807,6 +838,20 @@ function Configuracoes({ data, busy, onMutation }) {
     event.preventDefault()
     const saved = await onMutation(() => createCategory(categoryDraft), 'Categoria adicionada.')
     if (saved) setCategoryDraft('')
+  }
+
+  const updateDeletionPassword = async (event) => {
+    event.preventDefault()
+    if (deletionPassword.length < 8) return
+    const saved = await onMutation(
+      () => saveDeletionPassword(deletionPassword),
+      'Senha padrão de exclusão atualizada.',
+    )
+    if (saved) {
+      setDeletionPassword('')
+      setPasswordConfigured(true)
+      setPasswordStatusError('')
+    }
   }
 
   return <>
@@ -833,7 +878,60 @@ function Configuracoes({ data, busy, onMutation }) {
         {!data.categoryRows?.length && <p className="empty-state">Nenhuma categoria cadastrada.</p>}
       </div>
     </section>
+    <section className="card deletion-password-settings">
+      <div className="card-title"><div><h2>Senha padrão para exclusões</h2><p>Protege o arquivamento de materiais e ambientes e libera o registro de auditoria.</p></div></div>
+      {passwordStatusError && <p className="settings-inline-error">Não foi possível verificar a configuração: {passwordStatusError}</p>}
+      <form className="form-grid two-columns" onSubmit={updateDeletionPassword}>
+        <p className="span-two deletion-password-status">{passwordConfigured ? 'Senha configurada. Ao alterá-la, ela será substituída.' : 'Senha ainda não configurada. Defina uma para habilitar exclusões.'}</p>
+        <label className="span-two">{passwordConfigured ? 'Nova senha padrão' : 'Criar senha padrão'}<input type="password" minLength={8} autoComplete="new-password" required value={deletionPassword} onChange={(event) => setDeletionPassword(event.target.value)} placeholder="Mínimo de 8 caracteres" /></label>
+        <div className="form-actions span-two"><button className="primary-button" disabled={busy || deletionPassword.length < 8} type="submit">Salvar senha</button></div>
+      </form>
+    </section>
   </>
+}
+
+function Auditoria() {
+  const [entries, setEntries] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    loadDeletionAudit()
+      .then((rows) => { if (active) setEntries(rows) })
+      .catch((loadError) => { if (active) setError(loadError.message) })
+    return () => { active = false }
+  }, [])
+
+  return <>
+    <PageHeader title="Auditoria de exclusões" subtitle="Histórico de materiais e ambientes arquivados, com o responsável e a data." />
+    {error && <div className="feedback error" role="alert">Não foi possível carregar a auditoria: {error}</div>}
+    <section className="card audit-card">
+      {entries === null && !error && <p className="empty-state">Carregando histórico...</p>}
+      {entries?.length > 0 && <div className="table-wrap"><table><thead><tr><th>Data e hora</th><th>Responsável</th><th>Ação</th><th>Registro</th><th>ID</th></tr></thead><tbody>
+        {entries.map((entry) => <tr key={entry.id}><td>{new Date(entry.created_at).toLocaleString('pt-BR')}</td><td><strong>{entry.actor_name}</strong><span className="table-subtitle">Conta: {entry.actor_id}</span></td><td>{entry.action === 'archive' ? 'Arquivou' : entry.action}</td><td>{entry.target_name} <span className="audit-type">({entry.target_type === 'environment' ? 'Ambiente' : 'Material'})</span></td><td>{entry.target_id}</td></tr>)}
+      </tbody></table></div>}
+      {entries?.length === 0 && <p className="empty-state">Ainda não há exclusões registradas.</p>}
+    </section>
+  </>
+}
+
+function DeletionConfirmation({ target, profile, busy, onClose, onConfirm }) {
+  const [actorName, setActorName] = useState('')
+  const [password, setPassword] = useState('')
+
+  const submit = (event) => {
+    event.preventDefault()
+    onConfirm({ actorName: actorName.trim(), password })
+  }
+
+  return <Modal title="Confirmar exclusão" onClose={onClose}>
+    <form className="form-grid" onSubmit={submit}>
+      <p className="deletion-confirmation-copy">Você está arquivando {target.type === 'material' ? 'o material' : 'o ambiente'} <strong>{target.name}</strong>. A ação será incluída na auditoria. Informe seu nome conforme cadastrado no perfil ({profile.name || 'sem nome cadastrado'}) e a senha padrão.</p>
+      <label>Seu nome<input required autoComplete="name" value={actorName} onChange={(event) => setActorName(event.target.value)} placeholder="Nome cadastrado no perfil" /></label>
+      <label>Senha padrão<input type="password" required autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="danger-button" disabled={busy || !profile.name} type="submit">{busy ? 'Excluindo...' : 'Confirmar exclusão'}</button></div>
+    </form>
+  </Modal>
 }
 
 function Modal({ title, onClose, children, wide = false, gallery = false }) {

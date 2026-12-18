@@ -94,9 +94,27 @@ export async function updateEnvironment(id, environment) {
   throwIfError(error)
 }
 
-export async function archiveEnvironment(id) {
-  const { error } = await supabase.from('environments').update({ archived: true }).eq('id', id)
+export async function archiveEnvironment(id, actorName, password) {
+  const { error } = await supabase.rpc('archive_environment_with_audit', {
+    p_id: id,
+    p_actor_name: actorName,
+    p_password: password,
+  })
   throwIfError(error)
+}
+
+export async function saveDeletionPassword(password) {
+  const { error } = await supabase.rpc('save_deletion_password', { p_password: password })
+  throwIfError(error)
+}
+
+export async function loadDeletionAudit() {
+  const { data, error } = await supabase
+    .from('deletion_audit')
+    .select('id, actor_id, actor_name, action, target_type, target_id, target_name, created_at')
+    .order('created_at', { ascending: false })
+  throwIfError(error)
+  return data
 }
 
 export async function createCategory(value) {
@@ -236,7 +254,11 @@ export async function saveItem(item, userId) {
   return null
 }
 
-export async function archiveItem(id) {
-  const { error } = await supabase.from('inventory_items').update({ archived: true }).eq('id', id)
+export async function archiveItem(id, actorName, password) {
+  const { error } = await supabase.rpc('archive_inventory_item_with_audit', {
+    p_id: id,
+    p_actor_name: actorName,
+    p_password: password,
+  })
   throwIfError(error)
 }

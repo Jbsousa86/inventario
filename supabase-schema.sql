@@ -1,7 +1,7 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   name text,
-  role text not null default 'admin' check (role = 'admin'),
+  role text not null default 'admin' check (role in ('admin', 'operator')),
   created_at timestamptz not null default now()
 );
 
@@ -82,6 +82,23 @@ $$;
 revoke all on function public.is_inventory_admin() from public, anon;
 grant execute on function public.is_inventory_admin() to authenticated;
 
+create or replace function public.is_inventory_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid())
+      and role in ('admin', 'operator')
+  );
+$$;
+
+revoke all on function public.is_inventory_user() from public, anon;
+grant execute on function public.is_inventory_user() to authenticated;
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -122,6 +139,12 @@ drop policy if exists "only admins can manage categories" on public.categories;
 drop policy if exists "only admins can manage items" on public.inventory_items;
 drop policy if exists "only admins can manage photos" on public.inventory_photos;
 drop policy if exists "only admins can manage sessions" on public.inventory_sessions;
+drop policy if exists "inventory users read institution" on public.institution;
+drop policy if exists "inventory users manage environments" on public.environments;
+drop policy if exists "inventory users manage categories" on public.categories;
+drop policy if exists "inventory users manage items" on public.inventory_items;
+drop policy if exists "inventory users manage photos" on public.inventory_photos;
+drop policy if exists "inventory users manage sessions" on public.inventory_sessions;
 
 drop policy if exists "admin can read own profile" on public.profiles;
 create policy "admin can read own profile"
@@ -134,44 +157,56 @@ create policy "admins manage institution"
   using ((select public.is_inventory_admin()))
   with check ((select public.is_inventory_admin()));
 
+create policy "inventory users read institution"
+  on public.institution for select to authenticated
+  using ((select public.is_inventory_user()));
+
 drop policy if exists "admins manage environments" on public.environments;
-create policy "admins manage environments"
+create policy "inventory users manage environments"
   on public.environments for all to authenticated
-  using ((select public.is_inventory_admin()))
-  with check ((select public.is_inventory_admin()));
+  using ((select public.is_inventory_user()))
+  with check ((select public.is_inventory_user()));
 
 drop policy if exists "admins manage categories" on public.categories;
-create policy "admins manage categories"
+create policy "inventory users manage categories"
   on public.categories for all to authenticated
-  using ((select public.is_inventory_admin()))
-  with check ((select public.is_inventory_admin()));
+  using ((select public.is_inventory_user()))
+  with check ((select public.is_inventory_user()));
 
 drop policy if exists "admins manage items" on public.inventory_items;
-create policy "admins manage items"
+create policy "inventory users manage items"
   on public.inventory_items for all to authenticated
-  using ((select public.is_inventory_admin()))
-  with check ((select public.is_inventory_admin()));
+  using ((select public.is_inventory_user()))
+  with check ((select public.is_inventory_user()));
 
 drop policy if exists "admins manage photos" on public.inventory_photos;
-create policy "admins manage photos"
+create policy "inventory users manage photos"
   on public.inventory_photos for all to authenticated
-  using ((select public.is_inventory_admin()))
-  with check ((select public.is_inventory_admin()));
+  using ((select public.is_inventory_user()))
+  with check ((select public.is_inventory_user()));
 
 drop policy if exists "admins manage sessions" on public.inventory_sessions;
-create policy "admins manage sessions"
+create policy "inventory users manage sessions"
   on public.inventory_sessions for all to authenticated
-  using ((select public.is_inventory_admin()))
-  with check ((select public.is_inventory_admin()));
+  using ((select public.is_inventory_user()))
+  with check ((select public.is_inventory_user()));
 
 revoke all on public.profiles, public.institution, public.environments,
   public.categories, public.inventory_items, public.inventory_photos,
   public.inventory_sessions from public, anon, authenticated;
 
 grant select on public.profiles to authenticated;
-grant select, insert, update on public.institution, public.environments,
-  public.categories, public.inventory_items, public.inventory_photos,
-  public.inventory_sessions to authenticated;
+grant select, insert, update on public.institution to authenticated;
+grant select on public.environments, public.categories, public.inventory_items to authenticated;
+grant insert (name, type, responsible) on public.environments to authenticated;
+grant insert (name) on public.categories to authenticated;
+grant insert (name, category, environment_id, quantity, condition, observations,
+  title, author, isbn, unit, batch, expiry_date) on public.inventory_items to authenticated;
+grant update (name, type, responsible, confirmed, updated_at) on public.environments to authenticated;
+grant update (name) on public.categories to authenticated;
+grant update (name, category, environment_id, quantity, condition, observations,
+  title, author, isbn, unit, batch, expiry_date, updated_at) on public.inventory_items to authenticated;
+grant select, insert, update on public.inventory_photos, public.inventory_sessions to authenticated;
 grant usage, select on sequence public.institution_id_seq,
   public.environments_id_seq, public.categories_id_seq,
   public.inventory_items_id_seq, public.inventory_photos_id_seq,
@@ -182,31 +217,34 @@ values ('inventory-photos', 'inventory-photos', false)
 on conflict (id) do update set public = false;
 
 drop policy if exists "admins read inventory photos" on storage.objects;
-create policy "admins read inventory photos"
+drop policy if exists "inventory users read inventory photos" on storage.objects;
+create policy "inventory users read inventory photos"
   on storage.objects for select to authenticated
   using (
     bucket_id = 'inventory-photos'
-    and (select public.is_inventory_admin())
+    and (select public.is_inventory_user())
   );
 
 drop policy if exists "admins upload inventory photos" on storage.objects;
-create policy "admins upload inventory photos"
+drop policy if exists "inventory users upload inventory photos" on storage.objects;
+create policy "inventory users upload inventory photos"
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'inventory-photos'
-    and (select public.is_inventory_admin())
+    and (select public.is_inventory_user())
   );
 
 drop policy if exists "admins update inventory photos" on storage.objects;
-create policy "admins update inventory photos"
+drop policy if exists "inventory users update inventory photos" on storage.objects;
+create policy "inventory users update inventory photos"
   on storage.objects for update to authenticated
   using (
     bucket_id = 'inventory-photos'
-    and (select public.is_inventory_admin())
+    and (select public.is_inventory_user())
   )
   with check (
     bucket_id = 'inventory-photos'
-    and (select public.is_inventory_admin())
+    and (select public.is_inventory_user())
   );
 
 drop policy if exists "admins delete inventory photos" on storage.objects;
