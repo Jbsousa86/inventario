@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import {
   Archive,
   Building2,
@@ -400,7 +400,7 @@ function Dashboard({ data }) {
         <section className="card environments-card">
           <div className="card-title"><div><h2>Ambientes</h2><p>Andamento do levantamento</p></div></div>
           <div className="environment-progress">
-            {activeEnvironments.map((environment) => <div key={environment.id}><span className="environment-icon"><Building2 size={17} /></span><div><strong>{environment.name}</strong><span>{environment.type}</span></div><span className={environment.confirmed ? 'status confirmed' : 'status pending'}>{environment.confirmed ? 'Concluído' : 'Pendente'}</span><ChevronRight size={18} /></div>)}
+            {activeEnvironments.map((environment) => <Link className="environment-progress-link" to={`/materiais?ambiente=${encodeURIComponent(environment.id)}`} key={environment.id} aria-label={`Abrir materiais de ${environment.name}`}><span className="environment-icon"><Building2 size={17} /></span><div><strong>{environment.name}</strong><span>{environment.type}</span></div><span className={environment.confirmed ? 'status confirmed' : 'status pending'}>{environment.confirmed ? 'Concluído' : 'Pendente'}</span><ChevronRight size={18} /></Link>)}
             {!activeEnvironments.length && <p className="empty-state">Cadastre o primeiro ambiente para iniciar.</p>}
           </div>
         </section>
@@ -487,8 +487,9 @@ function Ambientes({ data, busy, onMutation }) {
 }
 
 function Materiais({ data, userId, busy, onMutation }) {
+  const [searchParams] = useSearchParams()
   const [search, setSearch] = useState('')
-  const [environmentFilter, setEnvironmentFilter] = useState('')
+  const [environmentFilter, setEnvironmentFilter] = useState(() => searchParams.get('ambiente') || '')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [conditionFilter, setConditionFilter] = useState('')
   const [sortBy, setSortBy] = useState('newest')
